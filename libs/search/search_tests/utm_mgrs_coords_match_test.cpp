@@ -2,6 +2,8 @@
 
 #include "search/utm_mgrs_coords_match.hpp"
 
+#include "platform/utm_mgrs_utils.hpp"
+
 #include "base/math.hpp"
 
 #include <optional>
@@ -33,6 +35,9 @@ UNIT_TEST(MatchUTMCoords)
   TEST(MatchUTMCoords("15 N  500000  4649776"), ());
   TEST(MatchUTMCoords("15 N  500000  4649776"), ());
 
+  TestAlmostEqual(MatchUTMCoords("6W 466013 7190568"), 64.83778, -147.71639);
+  TestAlmostEqual(MatchUTMCoords("06W 466013 7190568"), 64.83778, -147.71639);
+  TestAlmostEqual(MatchUTMCoords("6 W 466013 7190568"), 64.83778, -147.71639);
   TestAlmostEqual(MatchUTMCoords("15N 500000 4649776"), 42.0, -93.0);
   TestAlmostEqual(MatchUTMCoords("15 N 500000 4649776"), 42.0, -93.0);
   TestAlmostEqual(MatchUTMCoords("32U 294409 5628898"), 50.77535, 6.08389);
@@ -41,14 +46,31 @@ UNIT_TEST(MatchUTMCoords)
   TestAlmostEqual(MatchUTMCoords("30 N 476594 9328501"), 84.0, -5.00601);
 }
 
+UNIT_TEST(MatchUTMCoords_RoundTripAllZones)
+{
+  double constexpr kLat = 42.0;
+  for (int zone = 1; zone <= 60; ++zone)
+  {
+    double const lon = -177.0 + 6.0 * (zone - 1);  // Central meridian of each zone.
+    auto const query = utm_mgrs_utils::FormatUTM(kLat, lon);
+    auto const point = search::MatchUTMCoords(query);
+    TEST(point, (zone, query));
+    TEST_ALMOST_EQUAL_ABS(point->m_lat, kLat, 1e-5, (zone, query));
+    TEST_ALMOST_EQUAL_ABS(point->m_lon, lon, 1e-5, (zone, query));
+  }
+}
+
 UNIT_TEST(MatchUTMCoords_False)
 {
   using search::MatchUTMCoords;
 
   TEST(!MatchUTMCoords("2 1st"), ());
+  TEST(!MatchUTMCoords("6"), ());
+  TEST(!MatchUTMCoords("6W 4660137190568"), ());
   TEST(!MatchUTMCoords("15N5000004649776"), ());
 
-  // Wrong zone number (first two digits)
+  // Wrong zone number
+  TEST(!MatchUTMCoords("006W 466013 7190568"), ());
   TEST(!MatchUTMCoords("0X 476594 9328501"), ());
   TEST(!MatchUTMCoords("0 X 476594 9328501"), ());
   TEST(!MatchUTMCoords("61N 294409 5628898"), ());

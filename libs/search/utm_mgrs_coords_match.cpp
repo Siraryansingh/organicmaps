@@ -1,7 +1,5 @@
 #include "search/utm_mgrs_coords_match.hpp"
 
-#include "base/string_utils.hpp"
-
 #include "platform/utm_mgrs_utils.hpp"
 
 #include "base/math.hpp"
@@ -11,20 +9,17 @@ namespace search
 {
 static std::string_view constexpr kSpaceChars = " \t\r\n";
 
-// Matches 2 digits zone code. Returns end position of matched chars or string::npos if no match.
+// Matches a one- or two-digit UTM zone number, with an optional leading zero for zones 1-9.
 static size_t MatchZoneCode(std::string const & query, int & zoneCode)
 {
-  auto const pos = query.find_first_not_of(kSpaceChars);
-  if (pos == std::string::npos || query.size() < pos + 2)
+  auto pos = query.find_first_not_of(kSpaceChars);
+  if (pos == std::string::npos || !strings::IsASCIIDigit(query[pos]))
     return std::string::npos;
 
-  char const dig1 = query[pos];
-  char const dig2 = query[pos + 1];
-  if (dig1 > '9' || dig1 < '0' || dig2 > '9' || dig2 < '0')
-    return std::string::npos;
-
-  zoneCode = (dig1 - '0') * 10 + (dig2 - '0');
-  return pos + 2;
+  zoneCode = query[pos++] - '0';
+  if (pos < query.size() && strings::IsASCIIDigit(query[pos]))
+    zoneCode = zoneCode * 10 + (query[pos++] - '0');
+  return pos;
 }
 
 // Matches zone letter ignoring spaces. Returns end position of matched chars or string::npos if no match.
@@ -42,34 +37,22 @@ size_t MatchZoneLetter(std::string const & query, char & zoneLetter, size_t star
   return pos + 1;
 }
 
-// Matches long number ignoring spaces. Returns end position of matched chars or string::npos if no match.
+// Match an unsigned decimal field and return its end position, or string::npos on failure.
 size_t MatchInt(std::string const & query, int & value, size_t startPos)
 {
-  auto pos = query.find_first_not_of(kSpaceChars, startPos);
-  if (pos == std::string::npos || query.size() == pos)
+  auto const pos = query.find_first_not_of(kSpaceChars, startPos);
+  if (pos == std::string::npos || !strings::IsASCIIDigit(query[pos]))
     return std::string::npos;
 
-  int n = 0;
-  while (pos < query.size())
-  {
-    char const ch = query[pos];
-    if (ch >= '0' && ch <= '9')  // Found digit
-    {
-      n = n * 10 + (ch - '0');
-      pos++;
-    }
-    else if (kSpaceChars.find(ch) != std::string::npos)  // Found space char matching end of the number
-      break;
-    else  // Found invalid char
-      return std::string::npos;
-  }
+  auto const end = query.find_first_of(kSpaceChars, pos);
+  auto const field = std::string_view(query).substr(pos, end - pos);
+  if (!strings::to_int(field, value))
+    return std::string::npos;
 
-  value = n;
-  return pos;
+  return pos + field.size();
 }
 
-// Parse UTM format "(\d\d)\s?(\W)\s+(\d+)\s+(\d+)" and converts it to lat,lon.
-// Return true if parsed successfully or false otherwise.
+// Parse a UTM coordinate (e.g. "6W 466013 7190568") and convert it to latitude and longitude.
 // See utm_mgrs_coords_match_test.cpp for sample UTM strings
 // TODO: Add support of Polar regions. E.g. "A 1492875 2040624"
 // TODO: Support additional formats listed here: https://www.killetsoft.de/t_0901_e.htm
